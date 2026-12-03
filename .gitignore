@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+
+# Local dependencies and machine-specific settings
+/assets/pandoc/
+/assets/runtime.json
+/.tools/
+/.cache/
+/.venv/
+
+# Generated documents, test output, editor/OS files
+/output/
+/md-to-word-*/
+*.docx
+*.pdf
+~$*
+.DS_Store
+Thumbs.db

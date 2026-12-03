@@ -1,0 +1,6 @@
+interface:
+  display_name: "Markdown в Word"
+  short_description: "Учебные работы из Markdown со стилями и формулами"
+  default_prompt: "Используй $md-to-academic-word для конвертации моего Markdown в Word с учебными стилями и редактируемыми формулами."
+policy:
+  allow_implicit_invocation: true
