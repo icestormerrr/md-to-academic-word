@@ -7,7 +7,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH as Alignment
 from docx.enum.text import WD_TAB_ALIGNMENT as TabAlignment, WD_TAB_LEADER
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Cm, Pt
+from docx.shared import Cm, Length, Pt
 from docx.styles.style import ParagraphStyle
 from docx.text.paragraph import Paragraph
 
@@ -313,8 +313,30 @@ def apply_table_styles(document: Document) -> None:
     for table in document.tables:
         table.style = GRID
         table.autofit = False
+        # Word positions a table by the text of its first cell (border = tblInd
+        # - left cell margin) and expands a percentage width by both cell
+        # margins, pushing the right border past the text area. Anchor the text
+        # on the cell margin and pin the table width to the text area instead.
+        properties = table._tbl.tblPr
+        remove_properties(properties, ("tblInd", "tblW"))
+        width = OxmlElement("w:tblW")
+        width.set(qn("w:w"), str(Length(text_width(document)).twips))
+        width.set(qn("w:type"), "dxa")
+        indent = OxmlElement("w:tblInd")
+        indent.set(qn("w:w"), "108")
+        indent.set(qn("w:type"), "dxa")
+        # Keep the schema order: tblW and tblInd belong before tblBorders/tblLayout.
+        order = ("tblW", "jc", "tblCellSpacing", "tblInd", "tblBorders", "shd", "tblLayout", "tblCellMar", "tblLook")
+        for element in (width, indent):
+            name = element.tag.split("}")[1]
+            position = order.index(name)
+            following = next(child for name in order[position + 1:] for child in properties if child.tag == qn("w:" + name))
+            following.addprevious(element)
         for column in table.columns:
             column.width = int(text_width(document) / len(table.columns))
+        for row in table.rows:
+            for cell in row.cells:
+                cell.width = int(text_width(document) / len(table.columns))
         remove_properties(table._tbl.tblPr, ("tblBorders", "tblCellMar"))
         for row_index, row in enumerate(table.rows):
             properties = row._tr.get_or_add_trPr()
