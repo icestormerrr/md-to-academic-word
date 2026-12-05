@@ -139,7 +139,8 @@ def configure_exhibit_styles(document: Document) -> None:
     caption.hidden, caption.quick_style = False, True
     caption.next_paragraph_style = document.styles[BODY]
     remove_properties(caption.element, ("pPr", "rPr"))
-    create_paragraph_style(document, "Текст после таблицы", first_line_cm=0, before_pt=17)
+    # Same first-line indent as the body text; only the gap above differs.
+    create_paragraph_style(document, "Текст после таблицы", before_pt=17)
     create_paragraph_style(document, "Текст таблицы", size_pt=12, alignment=Alignment.JUSTIFY, first_line_cm=0, line_spacing=1)
     create_paragraph_style(document, "Первая строка таблицы", base="Текст таблицы", bold=True, alignment=Alignment.CENTER, first_line_cm=0, line_spacing=1, keep_with_next=True)
     configure_listing_style(document)

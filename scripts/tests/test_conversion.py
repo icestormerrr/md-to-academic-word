@@ -100,6 +100,19 @@ class ConversionTests(unittest.TestCase):
         for paragraph in document.paragraphs:
             self.assertFalse(paragraph._p.xpath("./w:pPr/w:ind|./w:pPr/w:spacing|.//w:rPr/w:rFonts|.//w:rPr/w:sz"))
 
+    def test_text_after_table_keeps_the_body_first_line_indent(self) -> None:
+        document = self.convert("Таблица 1 — Данные\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nПосле таблицы.\n\nДальше.\n\nЛистинг — Код\n\n```text\nhello\n```\n\nПосле листинга.\n")
+        after_table = document.styles["Текст после таблицы"].paragraph_format
+        self.assertAlmostEqual(after_table.first_line_indent.cm, document.styles["Основной текст"].paragraph_format.first_line_indent.cm, places=2)
+        self.assertAlmostEqual(after_table.first_line_indent.cm, 1.25, places=2)
+        self.assertEqual(after_table.space_before.pt, 17)
+        for paragraph in document.paragraphs:
+            if paragraph.text in {"После таблицы.", "После листинга."}:
+                self.assertEqual(paragraph.style.name, "Текст после таблицы")
+                self.assertFalse(paragraph._p.xpath("./w:pPr/w:ind"))
+            elif paragraph.text == "Дальше.":
+                self.assertEqual(paragraph.style.name, "Основной текст")
+
     def test_reference_template_keeps_its_own_profile(self) -> None:
         reference = Document()
         reference.styles["Normal"].font.name = "Arial"
