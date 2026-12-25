@@ -207,10 +207,14 @@ def listing_caption(paragraph: Paragraph, number: int) -> tuple[Paragraph, int]:
     previous = paragraph._p.getprevious()
     if previous is not None and previous.tag == qn("w:p"):
         caption = Paragraph(previous, paragraph._parent)
-        match = re.match(r"^Листинг(?:\s+(\d+))?(?:\s|[.—–-]|$)", caption.text.strip())
+        # The stated number may be 3, 2.3 or Б.1; exhibit_numbering replaces it later.
+        match = re.match(r"^Листинг(?:\s+((?:[А-ЯЁA-Z]\.)?\d+(?:\.\d+)*))?(?:\s|[.—–-]|$)", caption.text.strip())
         if match:
             styles.assign_style(caption, styles.LISTING_CAPTION)
-            return caption, max(number, int(match.group(1))) if match.group(1) else number + 1
+            if match.group(1):
+                number = max(number, int(re.search(r"\d+$", match.group(1)).group()))
+                return caption, number
+            return caption, number + 1
     caption = paragraph.insert_paragraph_before(f"Листинг {number + 1}", styles.LISTING_CAPTION)
     return caption, number + 1
 
@@ -269,7 +273,9 @@ def set_document_setting(document: Document, name: str, value: str) -> None:
     setting.set(qn("w:val"), value)
 
 
-def format_word_document(path: Path, prepared: PreparedDocument, *, external_template: bool) -> None:
+def format_word_document(
+    path: Path, prepared: PreparedDocument, *, external_template: bool, exhibit_numbering: str = "chapter",
+) -> None:
     """Apply document structure, style presets, then editable exhibit layout."""
     document = open_document(path)
     if external_template:
@@ -286,7 +292,7 @@ def format_word_document(path: Path, prepared: PreparedDocument, *, external_tem
         add_equation_blank_lines(document)
         configure_russian_hyphenation(document)
     from exhibit_numbering import number_exhibits
-    number_exhibits(document)
+    number_exhibits(document, exhibit_numbering)
     set_document_setting(document, "updateFields", "true")
     document.core_properties.author = ""
     document.core_properties.last_modified_by = ""

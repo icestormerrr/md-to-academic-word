@@ -1,4 +1,5 @@
 """Behavior checks: run with the same Python used by the converter."""
+import base64
 from pathlib import Path
 import subprocess
 import sys
@@ -6,6 +7,7 @@ import tempfile
 import unittest
 
 from docx import Document
+from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
 CONVERTER = Path(__file__).resolve().parents[1] / "convert.py"
@@ -48,6 +50,27 @@ class ConversionTests(unittest.TestCase):
         caption_style = document.styles["Подпись к листингу"]
         self.assertEqual(caption_style.base_style.name, "Подпись к таблице")
         self.assertIsNone(caption_style.font.size)
+        # A listing carried over to the next page follows the rules for tables.
+        continuation = document.styles["Продолжение листинга"]
+        self.assertEqual(continuation.base_style.name, "Подпись к листингу")
+        self.assertTrue(continuation.paragraph_format.page_break_before)
+        self.assertTrue(continuation.paragraph_format.keep_with_next)
+
+    def test_inline_code_is_plain_text(self) -> None:
+        document = self.convert(
+            "Класс `ReplayClient` читает журнал.\n\n| Поле |\n|---|\n| `id` |\n\nЛистинг — Код\n\n```text\nkeep  spacing\n```\n"
+        )
+        paragraph = document.paragraphs[0]
+        self.assertEqual(paragraph.text, "Класс ReplayClient читает журнал.")
+        self.assertEqual(paragraph.style.name, "Основной текст")
+        # No character style, font or size of its own: the text follows the body style.
+        self.assertFalse(paragraph._p.xpath(".//w:rStyle|.//w:rPr/w:rFonts|.//w:rPr/w:sz"))
+        cell = document.tables[0].rows[1].cells[0].paragraphs[0]
+        self.assertEqual(cell.text, "id")
+        self.assertFalse(cell._p.xpath(".//w:rStyle|.//w:rPr/w:rFonts|.//w:rPr/w:sz"))
+        # Fenced code is still a listing with the monospace preset.
+        listing = document.tables[1].cell(0, 0).paragraphs[0]
+        self.assertEqual((listing.text, listing.style.name), ("keep  spacing", "Листинг (ГОСТ)"))
 
     def test_exhibit_numbers_are_independent_and_table_caption_is_italic(self):
         document = self.convert("Таблица 9 — Данные\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nЛистинг — Код\n\n```text\nhello\n```\n\n| C | D |\n|---|---|\n| 3 | 4 |\n")
@@ -56,6 +79,66 @@ class ConversionTests(unittest.TestCase):
         self.assertTrue(document.styles["Подпись к таблице"].font.italic)
         self.assertFalse(document.element.xpath(".//w:tblHeader"))
         self.assertEqual(len(document.element.xpath(".//w:fldSimple")), 3)
+
+    SECTIONED_MARKDOWN = (
+        "Таблица — Обзор\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n"
+        "# Введение\n\n![Рисунок — Схема](image.png)\n\n"
+        "# 1 Первый раздел\n\n![Рисунок 7 — Схема](image.png)\n\n"
+        "Таблица 2.3 — Данные\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n"
+        "Листинг Б.1 — Код\n\n```text\nhello\n```\n\n"
+        "| C | D |\n|---|---|\n| 3 | 4 |\n\n"
+        "# 2 Второй раздел\n\nТаблица — Данные\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n"
+        "Листинг — Код\n\n```text\nhello\n```\n\n"
+        "# Заключение\n\nВыводы.\n\n"
+        "# Список использованных источников\n\n1. Источник.\n\n"
+        "# Приложение А. Формы\n\nТаблица — Форма\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n"
+        "# Приложение Б. Код\n\nЛистинг — Код\n\n```text\nhello\n```\n"
+    )
+    CAPTION_STYLES = {"Подпись к таблице", "Подпись к рисунку", "Подпись к листингу"}
+
+    def sectioned_document(self, *options: str) -> Document:
+        (self.root / "image.png").write_bytes(base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAE0lEQVR4nGP8//8/AwwwwVl4OQCWbgMF7ZjH1AAAAABJRU5ErkJggg=="))
+        return self.convert(self.SECTIONED_MARKDOWN, *options)
+
+    @staticmethod
+    def captions(document: Document) -> list[str]:
+        return ["".join(p._p.xpath(".//w:t/text()")) for p in document.paragraphs
+                if p.style.name in ConversionTests.CAPTION_STYLES]
+
+    def test_exhibit_numbers_follow_top_level_sections(self) -> None:
+        document = self.sectioned_document()
+        self.assertEqual(self.captions(document), [
+            "Таблица 1 — Обзор", "Рисунок 1 — Схема",
+            "Рисунок 1.1 — Схема", "Таблица 1.1 — Данные", "Листинг 1.1 — Код", "Таблица 1.2",
+            "Таблица 2.1 — Данные", "Листинг 2.1 — Код",
+            "Таблица А.1 — Форма", "Листинг Б.1 — Код",
+        ])
+        # The section stays literal text; only the counter is a field that restarts.
+        instructions = [field.get(qn("w:instr")) for field in document.element.xpath(".//w:fldSimple")]
+        self.assertEqual(instructions[:4], [
+            " SEQ MDTablePlain \\* ARABIC ", " SEQ MDFigurePlain \\* ARABIC ",
+            " SEQ MDFigure \\* ARABIC \\s 1 ", " SEQ MDTable \\* ARABIC \\s 1 ",
+        ])
+        caption = next(p for p in document.paragraphs
+                       if "".join(p._p.xpath(".//w:t/text()")).startswith("Таблица 1.1"))
+        self.assertEqual([run.text for run in caption.runs], ["Таблица ", "1.", " — ", "Данные"])
+
+    def test_exhibit_numbers_can_stay_sequential(self) -> None:
+        document = self.sectioned_document("--exhibit-numbering", "sequential")
+        self.assertEqual(self.captions(document), [
+            "Таблица 1 — Обзор", "Рисунок 1 — Схема", "Рисунок 2 — Схема", "Таблица 2 — Данные",
+            "Листинг 1 — Код", "Таблица 3", "Таблица 4 — Данные", "Листинг 2 — Код",
+            "Таблица 5 — Форма", "Листинг 3 — Код",
+        ])
+        self.assertFalse(document.element.xpath(".//w:fldSimple[contains(@w:instr, '\\s 1')]"))
+
+    def test_duplicate_section_numbers_fail_instead_of_misnumbering(self) -> None:
+        source = self.root / "input.md"
+        source.write_text("# 1 Первый\n\n| A |\n|---|\n| 1 |\n\n# 1 Второй\n\n| B |\n|---|\n| 2 |\n", encoding="utf-8")
+        result = subprocess.run([sys.executable, "-X", "utf8", str(CONVERTER), str(source)], capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"Duplicate section number", result.stderr)
 
     def test_numeric_markers_have_no_trailing_dot(self) -> None:
         from docx.oxml.ns import qn
@@ -88,7 +171,9 @@ class ConversionTests(unittest.TestCase):
         self.assertTrue(all(p.style.name.endswith("продолжение") for p in definitions[1:]))
         self.assertEqual(len(document.element.xpath(".//m:oMath")), 4)
         self.assertEqual(paragraphs[-1].style.name, "Основной текст")
-        self.assertTrue(document.styles["Формула"].element.xpath('./w:pPr/w:tabs/w:tab[@w:leader="dot"]'))
+        tabs = document.styles["Формула"].element.xpath('./w:pPr/w:tabs/w:tab')
+        self.assertEqual([tab.get(qn("w:val")) for tab in tabs], ["center", "right"])
+        self.assertFalse([tab for tab in tabs if tab.get(qn("w:leader"))], "no leader dots before the equation number")
 
     def test_unused_presets_and_heading_indentation_remain_editable(self) -> None:
         document = self.convert("## 1.1 Заголовок\n\nТекст.\n")

@@ -55,7 +55,17 @@ try {
     Update-DocumentFields $openedDocument
     if ($FinalizeTables) {
         . (Join-Path $PSScriptRoot "table_pagination.ps1")
-        Format-TableContinuations $openedDocument
+        # Each split shifts the following pages, so repeat both passes until nothing changes.
+        $tableSplits = 0
+        $listingSplits = 0
+        for ($pass = 0; $pass -lt 5; $pass++) {
+            $tables = Format-TableContinuations $openedDocument
+            $listings = Format-ListingContinuations $openedDocument
+            $tableSplits += $tables
+            $listingSplits += $listings
+            if ($tables + $listings -eq 0) { break }
+        }
+        if ($tables + $listings -ne 0) { throw 'Final pagination did not converge.' }
         foreach ($contents in $openedDocument.TablesOfContents) { $contents.UpdatePageNumbers() }
         $openedDocument.Save()
     }
@@ -64,6 +74,9 @@ try {
     }
     $pageStatistic = 2
     $pageCount = $openedDocument.ComputeStatistics([ref]$pageStatistic)
+    if ($FinalizeTables) {
+        Write-Output ('TableContinuations=' + $tableSplits + ' ListingContinuations=' + $listingSplits)
+    }
     Write-Output ('Pages=' + $pageCount + ' MathObjects=' + $openedDocument.OMaths.Count)
 } finally {
     if ($null -ne $openedDocument) {

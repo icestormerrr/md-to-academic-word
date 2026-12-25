@@ -116,6 +116,9 @@ def transform_inline_nodes(
         return result
     if not isinstance(value, dict):
         return value
+    if value.get("t") == "Code":
+        # Inline code is ordinary text here; only fenced blocks become listings.
+        return {"t": "Str", "c": value["c"][1]}
     if value.get("t") == "RawInline":
         raise ValueError("Unsupported raw inline markup; express it in Markdown: " + str(value["c"][1])[:100])
     if value.get("t") == "Image":

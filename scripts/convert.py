@@ -30,6 +30,7 @@ class ConversionOptions:
     update_word: bool
     pdf: Path | None
     finalize_tables: bool = False
+    exhibit_numbering: str = "chapter"
 
 
 def run_command(command: list, *, data: bytes | None = None, cwd: Path | None = None) -> bytes:
@@ -80,6 +81,8 @@ def parse_options() -> ConversionOptions:
     parser.add_argument("--pandoc")
     parser.add_argument("--toc", choices=["auto", "on", "off"], default="auto")
     parser.add_argument("--equation-numbering", choices=["chapter", "sequential", "none"], default="chapter")
+    parser.add_argument("--exhibit-numbering", choices=["chapter", "sequential"], default="chapter",
+                        help="Number tables, figures and listings inside each Heading 1 section or through the document")
     parser.add_argument("--keep-bold", action="store_true", help="Preserve inline bold; academic default suppresses it")
     parser.add_argument("--allow-remote-resources", action="store_true")
     parser.add_argument("--strict", action="store_true", help="Fail if equation explanations are absent")
@@ -105,6 +108,7 @@ def parse_options() -> ConversionOptions:
         markdown=MarkdownOptions(arguments.toc, arguments.equation_numbering, arguments.keep_bold, arguments.allow_remote_resources),
         strict=arguments.strict, update_word=bool(arguments.update_word or pdf or arguments.finalize_tables), pdf=pdf,
         finalize_tables=arguments.finalize_tables,
+        exhibit_numbering=arguments.exhibit_numbering,
     )
 
 
@@ -161,7 +165,10 @@ def convert_document(options: ConversionOptions) -> PreparedDocument:
     with tempfile.TemporaryDirectory(prefix="md-to-academic-word-", dir=options.output.parent) as temporary:
         draft = Path(temporary) / "draft.docx"
         write_pandoc_document(prepared, draft, options)
-        format_word_document(draft, prepared, external_template=options.reference is not None)
+        format_word_document(
+            draft, prepared, external_template=options.reference is not None,
+            exhibit_numbering=options.exhibit_numbering,
+        )
         if options.update_word:
             update_word_fields(draft, options.pdf, options.finalize_tables)
         os.replace(draft, options.output)
@@ -174,6 +181,7 @@ def print_report(options: ConversionOptions, prepared: PreparedDocument) -> None
         "display_equations": len(prepared.equation_labels),
         "warnings": prepared.warnings,
         "fields_updated": options.update_word,
+        "exhibit_numbering": options.exhibit_numbering,
         "profile": "reference" if options.reference else "academic",
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))

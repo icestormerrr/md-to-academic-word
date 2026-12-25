@@ -108,8 +108,6 @@ def configure_page_and_body(document: Document) -> None:
     layout.alignment = Alignment.JUSTIFY
     layout.space_before = layout.space_after = Pt(0)
     create_paragraph_style(document, BODY, base="Normal")
-    if "Verbatim Char" in document.styles:
-        set_font(document.styles["Verbatim Char"], "Consolas", 10)
 
 
 def configure_heading_styles(document: Document) -> None:
@@ -139,6 +137,9 @@ def configure_exhibit_styles(document: Document) -> None:
     caption.hidden, caption.quick_style = False, True
     caption.next_paragraph_style = document.styles[BODY]
     remove_properties(caption.element, ("pPr", "rPr"))
+    # A listing carried over to the next page follows the rules for tables.
+    listing_continuation = create_paragraph_style(document, "Продолжение листинга", base=LISTING_CAPTION, size_pt=12, alignment=Alignment.LEFT, first_line_cm=0, before_pt=0, line_spacing=1, keep_with_next=True)
+    listing_continuation.paragraph_format.page_break_before = True
     # Same first-line indent as the body text; only the gap above differs.
     create_paragraph_style(document, "Текст после таблицы", before_pt=17)
     create_paragraph_style(document, "Текст таблицы", size_pt=12, alignment=Alignment.JUSTIFY, first_line_cm=0, line_spacing=1)
@@ -213,7 +214,7 @@ def configure_list_styles(document: Document) -> None:
 def configure_equation_styles(document: Document) -> None:
     equation = create_paragraph_style(document, EQUATION, alignment=Alignment.LEFT, first_line_cm=0, keep_with_next=True)
     equation.paragraph_format.tab_stops.add_tab_stop(int(text_width(document) / 2), TabAlignment.CENTER)
-    equation.paragraph_format.tab_stops.add_tab_stop(text_width(document), TabAlignment.RIGHT, WD_TAB_LEADER.DOTS)
+    equation.paragraph_format.tab_stops.add_tab_stop(text_width(document), TabAlignment.RIGHT, WD_TAB_LEADER.SPACES)
     create_paragraph_style(document, EQUATION_GAP, first_line_cm=0, keep_with_next=True)
     definition = create_paragraph_style(document, DEFINITION, alignment=Alignment.LEFT, left_cm=1.25, first_line_cm=-1.25)
     definition.paragraph_format.tab_stops.add_tab_stop(Cm(1.25), TabAlignment.LEFT)
