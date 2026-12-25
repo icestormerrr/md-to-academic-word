@@ -238,6 +238,16 @@ def configure_toc_styles(document: Document) -> None:
     for level in range(1, 4):
         name = f"toc {level}"
         style = document.styles[name] if name in document.styles else document.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+        # Word rebuilds the entries of a table of contents with its own styles TOC 1-3. A style declared
+        # as a custom one is replaced by Word's defaults at that moment and the indents and the alignment
+        # of Normal come back; declared as Word's built-in style it is kept.
+        previous_id, built_in_id = style.style_id, f"TOC{level}"
+        style.element.attrib.pop(qn("w:customStyle"), None)
+        style.element.set(qn("w:styleId"), built_in_id)
+        style.base_style = document.styles["Normal"]
+        for reference in document.element.body.iter(qn("w:pStyle")):
+            if reference.get(qn("w:val")) == previous_id:
+                reference.set(qn("w:val"), built_in_id)
         set_font(style, "Times New Roman", 14)
         style.font.bold = False
         layout = style.paragraph_format

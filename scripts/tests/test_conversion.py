@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
@@ -71,6 +72,19 @@ class ConversionTests(unittest.TestCase):
         # Fenced code is still a listing with the monospace preset.
         listing = document.tables[1].cell(0, 0).paragraphs[0]
         self.assertEqual((listing.text, listing.style.name), ("keep  spacing", "Листинг (ГОСТ)"))
+
+    def test_contents_styles_are_declared_as_word_builtin_with_zero_indents(self) -> None:
+        document = self.convert("# Содержание\n\n# 1 Раздел\n\nТекст.\n")
+        for level in (1, 2, 3):
+            style = document.styles[f"toc {level}"]
+            # Word rebuilds the contents with its own styles TOC 1-3 and keeps them only when they are
+            # declared as its built-in ones; a custom style of that name is replaced by Word's defaults.
+            self.assertEqual(style.style_id, f"TOC{level}")
+            self.assertIsNone(style.element.get(qn("w:customStyle")))
+            self.assertEqual(style.base_style.name, "Normal")
+            layout = style.paragraph_format
+            self.assertEqual((layout.left_indent, layout.right_indent, layout.first_line_indent), (0, 0, 0))
+            self.assertEqual(layout.alignment, WD_ALIGN_PARAGRAPH.LEFT)
 
     def test_exhibit_numbers_are_independent_and_table_caption_is_italic(self):
         document = self.convert("Таблица 9 — Данные\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nЛистинг — Код\n\n```text\nhello\n```\n\n| C | D |\n|---|---|\n| 3 | 4 |\n")
